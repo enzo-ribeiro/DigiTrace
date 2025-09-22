@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Interface Web{% endblock %} - DigiTrace</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        html { scroll-behavior: smooth; }
+        html, body {
+            height: 100%;
+        }
+        .section, .hero {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+        }
+        .hero .hero-body {
+            width: 100%;
+        }
+        /* Dark theme "bohème chic" palette */
+        :root {
+            --bg: #f6f8f5;
+            --text: #2b2f2b;
+            --muted: #6b716b;
+            --surface-1: #ffffff;
+            --surface-2: #eef3ee;
+            --border: #d6ded6;
+            --primary: #7fa37a;
+            --accent: #b7c8a6;
+            --accent-2: #dfe8d6;
+            --link: #2e7d32;
+            --highlight: #c9d7be;
+        }
+        html[data-theme="light"] body {
+            background-color: var(--bg);
+            color: var(--text);
+        }
+        html[data-theme="light"] a { color: var(--link); }
+        html[data-theme="light"] .hero-gradient {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 50%, var(--accent-2) 100%);
+        }
+        /* Homepage full background gradient */
+        body.home-bg {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 50%, var(--accent-2) 100%) fixed !important;
+            background-size: cover !important;
+            background-position: center center !important;
+        }
+        body.home-bg .section,
+        body.home-bg .hero { background: transparent !important; }
+        body.home-bg .has-background-light { background-color: transparent !important; }
+        /* Ensure hero shows gradient even if other styles interfere */
+        .hero.hero-gradient { position: relative; overflow: hidden; }
+        .hero.hero-gradient::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 50%, var(--accent-2) 100%);
+            z-index: 0;
+        }
+        .hero.hero-gradient .hero-body { position: relative; z-index: 1; }
+        html[data-theme="light"] .box,
+        html[data-theme="light"] .card,
+        html[data-theme="light"] .notification,
+        html[data-theme="light"] .table,
+        html[data-theme="light"] .modal-card,
+        html[data-theme="light"] .dropdown-content {
+            background-color: var(--surface-1);
+            color: var(--text);
+            border-color: var(--border);
+        }
+        html[data-theme="light"] .card-header,
+        html[data-theme="light"] .card-footer {
+            background-color: var(--surface-1);
+            border-color: var(--border);
+        }
+        html[data-theme="light"] .has-background-light { background-color: var(--surface-2) !important; }
+        html[data-theme="light"] .content h1,
+        html[data-theme="light"] .content h2,
+        html[data-theme="light"] .content h3,
+        html[data-theme="light"] .content h4,
+        html[data-theme="light"] .content h5 { color: var(--text); }
+        html[data-theme="light"] .title { color: var(--text); }
+        html[data-theme="light"] .content p, 
+        html[data-theme="light"] .content li { color: var(--text); }
+        html[data-theme="light"] hr { background-color: var(--border); }
+        html[data-theme="light"] .card-header-title { color: var(--text); }
+        html[data-theme="light"] .subtitle { color: var(--muted); }
+        /* Inputs */
+        html[data-theme="light"] .input,
+        html[data-theme="light"] .textarea,
+        html[data-theme="light"] .select select {
+            background-color: var(--surface-2);
+            color: var(--text);
+            border-color: var(--border);
+        }
+        html[data-theme="light"] input[type="radio"],
+        html[data-theme="light"] input[type="checkbox"] {
+            accent-color: var(--accent);
+        }
+        html[data-theme="light"] .input::placeholder,
+        html[data-theme="light"] .textarea::placeholder { color: var(--muted); }
+        /* Buttons */
+        html[data-theme="light"] .button {
+            background-color: var(--surface-2);
+            color: var(--text);
+            border-color: var(--border);
+        }
+        html[data-theme="light"] .button:hover { filter: brightness(1.1); }
+        html[data-theme="light"] .button.is-primary {
+            background-color: var(--primary);
+            border-color: var(--primary);
+            color: white;
+        }
+        html[data-theme="light"] .button.is-light {
+            background-color: rgba(231,215,201,0.12);
+            color: var(--link);
+            border-color: rgba(231,215,201,0.22);
+        }
+        html[data-theme="light"] .button.is-primary.is-outlined {
+            background-color: transparent;
+            color: var(--primary);
+            border-color: var(--primary);
+        }
+        html[data-theme="light"] .button.is-primary.is-outlined:hover {
+            background-color: rgba(110, 75, 125, 0.16);
+        }
+        /* Tags badges */
+        html[data-theme="light"] .tag.is-primary { background-color: var(--primary); color: #fff; }
+        html[data-theme="light"] .tag.is-info { background-color: var(--accent-2); color: #0f0d0c; }
+        html[data-theme="light"] .tag.is-warning { background-color: var(--highlight); color: #0f0d0c; }
+        html[data-theme="light"] .tag.is-danger { background-color: #9b2226; color: #fff; }
+        /* Selection */
+        ::selection { background: rgba(194,163,107,0.35); color: #fff; }
+        /* Tables */
+        html[data-theme="light"] table.table thead th { color: var(--muted); border-color: var(--border); }
+        html[data-theme="light"] table.table td { border-color: var(--border); }
+        /* Home FAB */
+        html[data-theme="light"] .home-fab {
+            background: var(--surface-1);
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+        .home-fab {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            z-index: 1000;
+            width: 44px;
+            height: 44px;
+            border-radius: 9999px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: #ffffff;
+            color: #363636;
+            border: 1px solid #dbdbdb;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+            transition: transform 0.15s ease, box-shadow 0.2s ease;
+            text-decoration: none;
+        }
+        .home-fab:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 18px rgba(0,0,0,0.12);
+        }
+        .hero.hero-gradient {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 50%, var(--accent-2) 100%) !important;
+            background-size: cover !important;
+            background-position: center center !important;
+        }
+        .card-hover {
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .card-hover:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+        }
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+ <body {% block body_attrs %}{% endblock %}>  
+     <a class="home-fab" href="{{ url_for('index') }}" title="Accueil">
+         <span class="icon is-small"><i class="fas fa-home"></i></span>
+     </a>
+    <!-- Contenu principal -->
+    {% block content %}{% endblock %}
+</body>
+</html>

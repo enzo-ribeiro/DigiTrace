@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+
+{% block title %}Accueil{% endblock %}
+
+{% block body_attrs %}class="home-bg"{% endblock %}
+
+{% block content %}
+<!-- Hero Section -->
+<section id="hero" class="hero is-large hero-gradient">
+    <div class="hero-body">
+        <div class="container has-text-centered">
+            <h1 class="title is-1 has-text-white">
+                <i class="fas fa-terminal"></i>&nbsp;DigiTrace
+            </h1>
+            <h2 class="subtitle is-3 has-text-white">
+                La ToolBox qu'il vous faut
+            </h2>
+            <div class="buttons is-centered" style="margin-top: 2rem;">
+                <a class="button is-light is-medium" href="#analyse">
+                    <span class="icon"><i class="fas fa-file-upload"></i></span>
+                    <span>Analyse</span>
+                </a>
+                <a class="button is-light is-medium" href="#disques">
+                    <span class="icon"><i class="fas fa-hdd"></i></span>
+                    <span>Disques</span>
+                </a>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- Analyse: Zone de glisser-déposer -->
+<section id="analyse" class="section has-background-light">
+    <div class="container">
+        <h2 class="title is-3">Analyse de fichiers</h2>
+        <div id="dropzone" class="box has-text-centered" style="padding: 3rem; border: 2px dashed var(--border); background-color: var(--surface-1);">
+            <p class="title is-5">Glissez-déposez vos fichiers ici</p>
+            <p class="subtitle is-6">ou cliquez pour sélectionner</p>
+            <input id="fileInput" type="file" multiple style="display:none" />
+            <button id="browseBtn" class="button is-primary is-medium">Choisir des fichiers</button>
+            <div id="uploadStatus" class="content" style="margin-top: 1rem;"></div>
+        </div>
+    </div>
+    <script>
+    document.addEventListener('DOMContentLoaded', function(){
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('fileInput');
+        const browseBtn = document.getElementById('browseBtn');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const modalBody = document.getElementById('metaModalBody');
+        const modalBg = document.getElementById('metaModalBg');
+        const modalClose = document.getElementById('metaModalClose');
+
+        function preventDefaults(e){ e.preventDefault(); e.stopPropagation(); }
+        ['dragenter','dragover','dragleave','drop'].forEach(eventName => {
+            dropzone.addEventListener(eventName, preventDefaults, false);
+        });
+        dropzone.addEventListener('dragover', () => dropzone.classList.add('is-primary'));
+        dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-primary'));
+        dropzone.addEventListener('drop', handleDrop);
+        browseBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', () => handleFiles(fileInput.files));
+
+        function handleDrop(e){
+            dropzone.classList.remove('is-primary');
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFiles(files);
+        }
+        function openModal(){ var m=document.getElementById('metaModal'); if(m){ m.classList.add('is-active'); } }
+        function closeModal(){ var m=document.getElementById('metaModal'); if(m){ m.classList.remove('is-active'); } }
+        if(modalBg) modalBg.addEventListener('click', closeModal);
+        if(modalClose) modalClose.addEventListener('click', closeModal);
+
+        function renderMeta(files){
+            if(!files || !files.length){ return '<p>Aucune métadonnée</p>'; }
+            const head = '<thead><tr><th>Fichier</th><th>Taille (KB)</th><th>Type</th><th>Créé</th><th>Modifié</th><th>Détails</th></tr></thead>';
+            const rows = files.map(f => {
+                const m = f.metadata || {};
+                const details = Object.keys(m).map(k => `<div><strong>${k}</strong>: ${m[k]}</div>`).join('') || '-';
+                return `<tr>
+                    <td>${f.name}</td>
+                    <td>${f.size_kb}</td>
+                    <td>${f.mime}</td>
+                    <td>${f.created}</td>
+                    <td>${f.modified}</td>
+                    <td>${details}</td>
+                </tr>`;
+            }).join('');
+            return `<table class="table is-fullwidth is-striped">${head}<tbody>${rows}</tbody></table>`;
+        }
+
+        function handleFiles(files){
+            if(!files || files.length === 0){ return; }
+            const formData = new FormData();
+            Array.from(files).forEach(f => formData.append('files', f));
+            uploadStatus.innerHTML = '<p>Transfert en cours...</p>';
+            fetch('{{ url_for('upload') }}', { method: 'POST', body: formData })
+              .then(async (r) => {
+                  let data;
+                  try {
+                      data = await r.json();
+                  } catch (e) {
+                      const text = await r.text();
+                      throw new Error('HTTP ' + r.status + ' ' + r.statusText + (text ? (' - ' + text) : ''));
+                  }
+                  if(!r.ok || !data.success){
+                      const message = (data && (data.error || data.message)) || ('HTTP ' + r.status);
+                      throw new Error(message);
+                  }
+                  return data;
+              })
+              .then(data => {
+                  uploadStatus.innerHTML = '';
+                  if(modalBody){ modalBody.innerHTML = renderMeta(data.files || []); }
+                  openModal();
+              })
+              .catch(err => {
+                  uploadStatus.innerHTML = '<p class="has-text-danger">' + (err && err.message ? err.message : 'Erreur réseau') + '</p>';
+              });
+        }
+    });
+    </script>
+</section>
+
+<!-- Volet déroulant des disques locaux -->
+<section id="disques" class="section has-background-light">
+    <div class="container">
+        <h2 class="title is-3">Disques locaux</h2>
+        <div class="card">
+            <header class="card-header">
+                <p class="card-header-title">Sélection du disque</p>
+                <a id="toggleDisks" class="card-header-icon" aria-label="more options">
+                    <span class="icon">
+                        <i class="fas fa-angle-down" aria-hidden="true"></i>
+                    </span>
+                </a>
+            </header>
+            <div id="diskPanel" class="card-content" style="display:none">
+                <div id="diskList" class="content">Chargement...</div>
+            </div>
+        </div>
+    </div>
+    <script>
+    (function(){
+        const toggle = document.getElementById('toggleDisks');
+        const panel = document.getElementById('diskPanel');
+        const list = document.getElementById('diskList');
+        let loaded = false;
+        toggle.addEventListener('click', () => {
+            const isHidden = panel.style.display === 'none';
+            panel.style.display = isHidden ? 'block' : 'none';
+            if(isHidden && !loaded){
+                fetch('{{ url_for('api_disks') }}')
+                  .then(r => r.json())
+                  .then(data => {
+                      loaded = true;
+                      if(data.drives && data.drives.length){
+                          list.innerHTML = '<ul>' + data.drives.map(d => `<li><label class="radio"><input type="radio" name="drive" value="${d}"> ${d}</label></li>`).join('') + '</ul>';
+                      } else {
+                          list.innerHTML = '<p>Aucun disque détecté.</p>';
+                      }
+                  })
+                  .catch(() => list.innerHTML = '<p class="has-text-danger">Impossible de charger les disques.</p>');
+            }
+        });
+    })();
+    </script>
+</section>
+<!-- Modal métadonnées -->
+<div id="metaModal" class="modal">
+  <div id="metaModalBg" class="modal-background"></div>
+  <div class="modal-card">
+    <header class="modal-card-head">
+      <p class="modal-card-title">Métadonnées des fichiers</p>
+      <button id="metaModalClose" class="delete" aria-label="close"></button>
+    </header>
+    <section id="metaModalBody" class="modal-card-body">
+      <!-- Table rendue dynamiquement -->
+    </section>
+    <footer class="modal-card-foot">
+      <button id="metaModalClose2" class="button">Fermer</button>
+    </footer>
+  </div>
+  <button class="modal-close is-large" aria-label="close"></button>
+  <script>
+    (function(){
+      var closeBtn2 = document.getElementById('metaModalClose2');
+      if(closeBtn2){ closeBtn2.addEventListener('click', function(){
+        var modal = document.getElementById('metaModal');
+        if(modal) modal.classList.remove('is-active');
+      });}
+    })();
+  </script>
+</div>
+{% endblock %}
