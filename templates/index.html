@@ -18,11 +18,11 @@
             <div class="buttons is-centered" style="margin-top: 2rem;">
                 <a class="button is-light is-medium" href="#analyse">
                     <span class="icon"><i class="fas fa-file-upload"></i></span>
-                    <span>Analyse</span>
+                    <span>Analyse de fichiers</span>
                 </a>
                 <a class="button is-light is-medium" href="#disques">
                     <span class="icon"><i class="fas fa-hdd"></i></span>
-                    <span>Disques</span>
+                    <span>Disques Locaux</span>
                 </a>
             </div>
         </div>
@@ -40,6 +40,14 @@
             <button id="browseBtn" class="button is-primary is-medium">Choisir des fichiers</button>
             <div id="uploadStatus" class="content" style="margin-top: 1rem;"></div>
         </div>
+        <div id="metaConsoleBox" class="box" style="background-color: var(--surface-1); display:none;">
+            <p class="title is-6" style="margin-bottom: 0.75rem;">
+                <span class="icon"><i class="fas fa-terminal"></i></span>
+                <span>Console des métadonnées</span>
+            </p>
+            <pre id="metaConsole" style="max-height: 320px; overflow: auto; margin: 0; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; background: var(--surface-2); padding: 1rem; border: 1px solid var(--border);"></pre>
+        </div>
+        <div id="metaForms" class="box" style="background-color: var(--surface-1); display:none;"></div>
     </div>
     <script>
     document.addEventListener('DOMContentLoaded', function(){
@@ -47,9 +55,7 @@
         const fileInput = document.getElementById('fileInput');
         const browseBtn = document.getElementById('browseBtn');
         const uploadStatus = document.getElementById('uploadStatus');
-        const modalBody = document.getElementById('metaModalBody');
-        const modalBg = document.getElementById('metaModalBg');
-        const modalClose = document.getElementById('metaModalClose');
+        const metaConsole = document.getElementById('metaConsole');
 
         function preventDefaults(e){ e.preventDefault(); e.stopPropagation(); }
         ['dragenter','dragover','dragleave','drop'].forEach(eventName => {
@@ -67,27 +73,105 @@
             const files = dt.files;
             handleFiles(files);
         }
-        function openModal(){ var m=document.getElementById('metaModal'); if(m){ m.classList.add('is-active'); } }
-        function closeModal(){ var m=document.getElementById('metaModal'); if(m){ m.classList.remove('is-active'); } }
-        if(modalBg) modalBg.addEventListener('click', closeModal);
-        if(modalClose) modalClose.addEventListener('click', closeModal);
-
-        function renderMeta(files){
-            if(!files || !files.length){ return '<p>Aucune métadonnée</p>'; }
-            const head = '<thead><tr><th>Fichier</th><th>Taille (KB)</th><th>Type</th><th>Créé</th><th>Modifié</th><th>Détails</th></tr></thead>';
-            const rows = files.map(f => {
+        function formatMetaConsole(files){
+            if(!files || !files.length){ return 'Aucune métadonnée.'; }
+            const detailOrder = [
+                'dpi','height','mode','type','width','pages','title','author','producer',
+                'category','comments','created','last_modified_by','modified','note','warning','error'
+            ];
+            const lines = [];
+            files.forEach((f, idx) => {
+                lines.push(`${f.name}`);
+                lines.push(`  Taille: ${f.size_kb} KB`);
+                lines.push(`  Type: ${f.mime}`);
+                lines.push(`  Créé: ${f.created}`);
+                lines.push(`  Modifié: ${f.modified}`);
                 const m = f.metadata || {};
-                const details = Object.keys(m).map(k => `<div><strong>${k}</strong>: ${m[k]}</div>`).join('') || '-';
-                return `<tr>
-                    <td>${f.name}</td>
-                    <td>${f.size_kb}</td>
-                    <td>${f.mime}</td>
-                    <td>${f.created}</td>
-                    <td>${f.modified}</td>
-                    <td>${details}</td>
-                </tr>`;
+                const keys = Object.keys(m || {});
+                if(keys.length){
+                    lines.push('  Détails:');
+                    const ordered = detailOrder.filter(k => keys.includes(k));
+                    const remaining = keys.filter(k => !detailOrder.includes(k)).sort();
+                    [...ordered, ...remaining].forEach(k => {
+                        const v = m[k];
+                        lines.push(`    - ${k}: ${Array.isArray(v) ? v.join(',') : v}`);
+                    });
+                }
+                lines.push('');
+            });
+            return lines.join('\n');
+        }
+
+        function isEditableKey(key){
+            const nonEditable = ['pages','width','height','mode','dpi','type'];
+            return !nonEditable.includes(key);
+        }
+
+        function renderForms(files){
+            const container = document.getElementById('metaForms');
+            if(!container){ return; }
+            if(!files || !files.length){ container.innerHTML = ''; return; }
+            const html = files.map((f, idx) => {
+                const m = f.metadata || {};
+                const keys = Object.keys(m || {});
+                const editable = keys.filter(isEditableKey);
+                const fields = editable.map(k => {
+                    const val = m[k] == null ? '' : m[k];
+                    return `<div class="field">
+                        <label class="label">${k}</label>
+                        <div class="control"><input class="input" name="${k}" value="${String(val)}" /></div>
+                    </div>`;
+                }).join('') || '<p class="is-size-7 has-text-grey">Aucun champ modifiable détecté.</p>';
+                return `<div class="card" style="margin-bottom: 1rem;">
+                    <header class="card-header">
+                        <p class="card-header-title">${f.name}</p>
+                    </header>
+                    <div class="card-content">
+                        <form data-file-index="${idx}">
+                            ${fields}
+                            <div class="field is-grouped">
+                                <div class="control">
+                                    <button type="submit" class="button is-primary">Valider</button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>`;
             }).join('');
-            return `<table class="table is-fullwidth is-striped">${head}<tbody>${rows}</tbody></table>`;
+            container.innerHTML = html;
+            // Afficher le conteneur des formulaires lorsqu'il y a des fichiers
+            container.style.display = (files && files.length) ? 'block' : 'none';
+
+            Array.from(container.querySelectorAll('form')).forEach(form => {
+                form.addEventListener('submit', function(e){
+                    e.preventDefault();
+                    const index = Number(this.getAttribute('data-file-index'));
+                    const file = files[index];
+                    const data = {};
+                    Array.from(this.elements).forEach(el => {
+                        if(el.name){ data[el.name] = el.value; }
+                    });
+                    fetch("{{ url_for('update_metadata') }}", {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: file.name, updates: data })
+                    })
+                    .then(r => r.json())
+                    .then(resp => {
+                        uploadStatus.innerHTML = '<p class="has-text-success">Méta‑données envoyées.</p>';
+                        if(!window.__lastFiles || !Array.isArray(window.__lastFiles)){
+                            window.__lastFiles = files;
+                        }
+                        const target = window.__lastFiles[index];
+                        target.metadata = Object.assign({}, target.metadata || {}, data);
+                        if(metaConsole){ metaConsole.textContent = formatMetaConsole(window.__lastFiles); }
+                        renderForms(window.__lastFiles);
+                    })
+                    .catch(() => {
+                        uploadStatus.innerHTML = '<p class="has-text-danger">Échec d\'envoi.</p>';
+                    });
+                });
+            });
         }
 
         function handleFiles(files){
@@ -95,7 +179,12 @@
             const formData = new FormData();
             Array.from(files).forEach(f => formData.append('files', f));
             uploadStatus.innerHTML = '<p>Transfert en cours...</p>';
-            fetch('{{ url_for('upload') }}', { method: 'POST', body: formData })
+            const consoleBox = document.getElementById('metaConsoleBox');
+            if(consoleBox){ consoleBox.style.display = 'none'; }
+            if(metaConsole){ metaConsole.textContent = ''; }
+            const formsBox = document.getElementById('metaForms');
+            if(formsBox){ formsBox.style.display = 'none'; formsBox.innerHTML = ''; }
+            fetch("{{ url_for('upload') }}", { method: 'POST', body: formData })
               .then(async (r) => {
                   let data;
                   try {
@@ -112,11 +201,18 @@
               })
               .then(data => {
                   uploadStatus.innerHTML = '';
-                  if(modalBody){ modalBody.innerHTML = renderMeta(data.files || []); }
-                  openModal();
+                  const files = data.files || [];
+                  const consoleBox = document.getElementById('metaConsoleBox');
+                  if(metaConsole){ metaConsole.textContent = formatMetaConsole(files); }
+                  if(consoleBox){ consoleBox.style.display = files.length ? 'block' : 'none'; }
+                  renderForms(files);
               })
               .catch(err => {
                   uploadStatus.innerHTML = '<p class="has-text-danger">' + (err && err.message ? err.message : 'Erreur réseau') + '</p>';
+                  const consoleBox = document.getElementById('metaConsoleBox');
+                  if(consoleBox){ consoleBox.style.display = 'none'; }
+                  const formsBox = document.getElementById('metaForms');
+                  if(formsBox){ formsBox.style.display = 'none'; formsBox.innerHTML = ''; }
               });
         }
     });
@@ -151,7 +247,7 @@
             const isHidden = panel.style.display === 'none';
             panel.style.display = isHidden ? 'block' : 'none';
             if(isHidden && !loaded){
-                fetch('{{ url_for('api_disks') }}')
+                fetch("{{ url_for('api_disks') }}")
                   .then(r => r.json())
                   .then(data => {
                       loaded = true;
@@ -167,30 +263,5 @@
     })();
     </script>
 </section>
-<!-- Modal métadonnées -->
-<div id="metaModal" class="modal">
-  <div id="metaModalBg" class="modal-background"></div>
-  <div class="modal-card">
-    <header class="modal-card-head">
-      <p class="modal-card-title">Métadonnées des fichiers</p>
-      <button id="metaModalClose" class="delete" aria-label="close"></button>
-    </header>
-    <section id="metaModalBody" class="modal-card-body">
-      <!-- Table rendue dynamiquement -->
-    </section>
-    <footer class="modal-card-foot">
-      <button id="metaModalClose2" class="button">Fermer</button>
-    </footer>
-  </div>
-  <button class="modal-close is-large" aria-label="close"></button>
-  <script>
-    (function(){
-      var closeBtn2 = document.getElementById('metaModalClose2');
-      if(closeBtn2){ closeBtn2.addEventListener('click', function(){
-        var modal = document.getElementById('metaModal');
-        if(modal) modal.classList.remove('is-active');
-      });}
-    })();
-  </script>
-</div>
+<!-- Zone console pour les métadonnées; le contenu est géré ci-dessus -->
 {% endblock %}

@@ -1,14 +1,18 @@
 from flask import Flask, render_template, request, jsonify
 import os
 import ctypes
+import shutil
 import string
 from werkzeug.utils import secure_filename
 import mimetypes
 from datetime import datetime
+from flask import request
 try:
     from PyPDF2 import PdfReader
+    from PyPDF2 import PdfWriter
 except Exception:
     PdfReader = None
+    PdfWriter = None
 try:
     import docx
 except Exception:
@@ -27,6 +31,28 @@ if not os.path.exists('templates'):
 if not os.path.exists('uploads'):
     os.makedirs('uploads')
 
+# Persistance simple des mises à jour de métadonnées
+METADATA_STORE_PATH = os.path.join('uploads', 'metadata.json')
+
+def load_metadata_store():
+    try:
+        if os.path.exists(METADATA_STORE_PATH):
+            import json
+            with open(METADATA_STORE_PATH, 'r', encoding='utf-8') as f:
+                return json.load(f) or {}
+    except Exception:
+        pass
+    return {}
+
+def save_metadata_store(store):
+    try:
+        import json
+        with open(METADATA_STORE_PATH, 'w', encoding='utf-8') as f:
+            json.dump(store, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
 @app.route('/')
 def index():
     return render_template('index.html')
@@ -41,7 +67,7 @@ def create_templates():
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Interface Web{% endblock %} - DigiTrace</title>
+    <title>DigiTrace</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
@@ -251,11 +277,11 @@ def create_templates():
             <div class="buttons is-centered" style="margin-top: 2rem;">
                 <a class="button is-light is-medium" href="#analyse">
                     <span class="icon"><i class="fas fa-file-upload"></i></span>
-                    <span>Analyse</span>
+                    <span>Analyse de fichiers</span>
                 </a>
                 <a class="button is-light is-medium" href="#disques">
                     <span class="icon"><i class="fas fa-hdd"></i></span>
-                    <span>Disques</span>
+                    <span>Disques Locaux</span>
                 </a>
             </div>
         </div>
@@ -273,6 +299,14 @@ def create_templates():
             <button id="browseBtn" class="button is-primary is-medium">Choisir des fichiers</button>
             <div id="uploadStatus" class="content" style="margin-top: 1rem;"></div>
         </div>
+        <div id="metaConsoleBox" class="box" style="background-color: var(--surface-1); display:none;">
+            <p class="title is-6" style="margin-bottom: 0.75rem;">
+                <span class="icon"><i class="fas fa-terminal"></i></span>
+                <span>Console des métadonnées</span>
+            </p>
+            <pre id="metaConsole" style="max-height: 320px; overflow: auto; margin: 0; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; background: var(--surface-2); padding: 1rem; border: 1px solid var(--border);"></pre>
+        </div>
+        <div id="metaForms" class="box" style="background-color: var(--surface-1); display:none;"></div>
     </div>
     <script>
     document.addEventListener('DOMContentLoaded', function(){
@@ -280,9 +314,7 @@ def create_templates():
         const fileInput = document.getElementById('fileInput');
         const browseBtn = document.getElementById('browseBtn');
         const uploadStatus = document.getElementById('uploadStatus');
-        const modalBody = document.getElementById('metaModalBody');
-        const modalBg = document.getElementById('metaModalBg');
-        const modalClose = document.getElementById('metaModalClose');
+        const metaConsole = document.getElementById('metaConsole');
 
         function preventDefaults(e){ e.preventDefault(); e.stopPropagation(); }
         ['dragenter','dragover','dragleave','drop'].forEach(eventName => {
@@ -300,27 +332,105 @@ def create_templates():
             const files = dt.files;
             handleFiles(files);
         }
-        function openModal(){ var m=document.getElementById('metaModal'); if(m){ m.classList.add('is-active'); } }
-        function closeModal(){ var m=document.getElementById('metaModal'); if(m){ m.classList.remove('is-active'); } }
-        if(modalBg) modalBg.addEventListener('click', closeModal);
-        if(modalClose) modalClose.addEventListener('click', closeModal);
-
-        function renderMeta(files){
-            if(!files || !files.length){ return '<p>Aucune métadonnée</p>'; }
-            const head = '<thead><tr><th>Fichier</th><th>Taille (KB)</th><th>Type</th><th>Créé</th><th>Modifié</th><th>Détails</th></tr></thead>';
-            const rows = files.map(f => {
+        function formatMetaConsole(files){
+            if(!files || !files.length){ return 'Aucune métadonnée.'; }
+            const detailOrder = [
+                'dpi','height','mode','type','width','pages','title','author','producer',
+                'category','comments','created','last_modified_by','modified','note','warning','error'
+            ];
+            const lines = [];
+            files.forEach((f, idx) => {
+                lines.push(`${f.name}`);
+                lines.push(`  Taille: ${f.size_kb} KB`);
+                lines.push(`  Type: ${f.mime}`);
+                lines.push(`  Créé: ${f.created}`);
+                lines.push(`  Modifié: ${f.modified}`);
                 const m = f.metadata || {};
-                const details = Object.keys(m).map(k => `<div><strong>${k}</strong>: ${m[k]}</div>`).join('') || '-';
-                return `<tr>
-                    <td>${f.name}</td>
-                    <td>${f.size_kb}</td>
-                    <td>${f.mime}</td>
-                    <td>${f.created}</td>
-                    <td>${f.modified}</td>
-                    <td>${details}</td>
-                </tr>`;
+                const keys = Object.keys(m || {});
+                if(keys.length){
+                    lines.push('  Détails:');
+                    const ordered = detailOrder.filter(k => keys.includes(k));
+                    const remaining = keys.filter(k => !detailOrder.includes(k)).sort();
+                    [...ordered, ...remaining].forEach(k => {
+                        const v = m[k];
+                        lines.push(`    - ${k}: ${Array.isArray(v) ? v.join(',') : v}`);
+                    });
+                }
+                lines.push('');
+            });
+            return lines.join('\\n');
+        }
+
+        function isEditableKey(key){
+            const nonEditable = ['pages','width','height','mode','dpi','type'];
+            return !nonEditable.includes(key);
+        }
+
+        function renderForms(files){
+            const container = document.getElementById('metaForms');
+            if(!container){ return; }
+            if(!files || !files.length){ container.innerHTML = ''; return; }
+            const html = files.map((f, idx) => {
+                const m = f.metadata || {};
+                const keys = Object.keys(m || {});
+                const editable = keys.filter(isEditableKey);
+                const fields = editable.map(k => {
+                    const val = m[k] == null ? '' : m[k];
+                    return `<div class="field">
+                        <label class="label">${k}</label>
+                        <div class="control"><input class="input" name="${k}" value="${String(val)}" /></div>
+                    </div>`;
+                }).join('') || '<p class="is-size-7 has-text-grey">Aucun champ modifiable détecté.</p>';
+                return `<div class="card" style="margin-bottom: 1rem;">
+                    <header class="card-header">
+                        <p class="card-header-title">${f.name}</p>
+                    </header>
+                    <div class="card-content">
+                        <form data-file-index="${idx}">
+                            ${fields}
+                            <div class="field is-grouped">
+                                <div class="control">
+                                    <button type="submit" class="button is-primary">Valider</button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>`;
             }).join('');
-            return `<table class="table is-fullwidth is-striped">${head}<tbody>${rows}</tbody></table>`;
+            container.innerHTML = html;
+            // Afficher le conteneur des formulaires lorsqu'il y a des fichiers
+            container.style.display = (files && files.length) ? 'block' : 'none';
+
+            Array.from(container.querySelectorAll('form')).forEach(form => {
+                form.addEventListener('submit', function(e){
+                    e.preventDefault();
+                    const index = Number(this.getAttribute('data-file-index'));
+                    const file = files[index];
+                    const data = {};
+                    Array.from(this.elements).forEach(el => {
+                        if(el.name){ data[el.name] = el.value; }
+                    });
+                    fetch("{{ url_for('update_metadata') }}", {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: file.name, updates: data })
+                    })
+                    .then(r => r.json())
+                    .then(resp => {
+                        uploadStatus.innerHTML = '<p class="has-text-success">Méta‑données envoyées.</p>';
+                        if(!window.__lastFiles || !Array.isArray(window.__lastFiles)){
+                            window.__lastFiles = files;
+                        }
+                        const target = window.__lastFiles[index];
+                        target.metadata = Object.assign({}, target.metadata || {}, data);
+                        if(metaConsole){ metaConsole.textContent = formatMetaConsole(window.__lastFiles); }
+                        renderForms(window.__lastFiles);
+                    })
+                    .catch(() => {
+                        uploadStatus.innerHTML = '<p class=\"has-text-danger\">Échec d\'envoi.</p>';
+                    });
+                });
+            });
         }
 
         function handleFiles(files){
@@ -328,7 +438,12 @@ def create_templates():
             const formData = new FormData();
             Array.from(files).forEach(f => formData.append('files', f));
             uploadStatus.innerHTML = '<p>Transfert en cours...</p>';
-            fetch('{{ url_for('upload') }}', { method: 'POST', body: formData })
+            const consoleBox = document.getElementById('metaConsoleBox');
+            if(consoleBox){ consoleBox.style.display = 'none'; }
+            if(metaConsole){ metaConsole.textContent = ''; }
+            const formsBox = document.getElementById('metaForms');
+            if(formsBox){ formsBox.style.display = 'none'; formsBox.innerHTML = ''; }
+            fetch("{{ url_for('upload') }}", { method: 'POST', body: formData })
               .then(async (r) => {
                   let data;
                   try {
@@ -345,11 +460,18 @@ def create_templates():
               })
               .then(data => {
                   uploadStatus.innerHTML = '';
-                  if(modalBody){ modalBody.innerHTML = renderMeta(data.files || []); }
-                  openModal();
+                  const files = data.files || [];
+                  const consoleBox = document.getElementById('metaConsoleBox');
+                  if(metaConsole){ metaConsole.textContent = formatMetaConsole(files); }
+                  if(consoleBox){ consoleBox.style.display = files.length ? 'block' : 'none'; }
+                  renderForms(files);
               })
               .catch(err => {
                   uploadStatus.innerHTML = '<p class="has-text-danger">' + (err && err.message ? err.message : 'Erreur réseau') + '</p>';
+                  const consoleBox = document.getElementById('metaConsoleBox');
+                  if(consoleBox){ consoleBox.style.display = 'none'; }
+                  const formsBox = document.getElementById('metaForms');
+                  if(formsBox){ formsBox.style.display = 'none'; formsBox.innerHTML = ''; }
               });
         }
     });
@@ -384,7 +506,7 @@ def create_templates():
             const isHidden = panel.style.display === 'none';
             panel.style.display = isHidden ? 'block' : 'none';
             if(isHidden && !loaded){
-                fetch('{{ url_for('api_disks') }}')
+                fetch("{{ url_for('api_disks') }}")
                   .then(r => r.json())
                   .then(data => {
                       loaded = true;
@@ -400,32 +522,7 @@ def create_templates():
     })();
     </script>
 </section>
-<!-- Modal métadonnées -->
-<div id="metaModal" class="modal">
-  <div id="metaModalBg" class="modal-background"></div>
-  <div class="modal-card">
-    <header class="modal-card-head">
-      <p class="modal-card-title">Métadonnées des fichiers</p>
-      <button id="metaModalClose" class="delete" aria-label="close"></button>
-    </header>
-    <section id="metaModalBody" class="modal-card-body">
-      <!-- Table rendue dynamiquement -->
-    </section>
-    <footer class="modal-card-foot">
-      <button id="metaModalClose2" class="button">Fermer</button>
-    </footer>
-  </div>
-  <button class="modal-close is-large" aria-label="close"></button>
-  <script>
-    (function(){
-      var closeBtn2 = document.getElementById('metaModalClose2');
-      if(closeBtn2){ closeBtn2.addEventListener('click', function(){
-        var modal = document.getElementById('metaModal');
-        if(modal) modal.classList.remove('is-active');
-      });}
-    })();
-  </script>
-</div>
+<!-- Zone console pour les métadonnées; le contenu est géré ci-dessus -->
 {% endblock %}'''
 
     # Écrire les fichiers templates
@@ -440,11 +537,41 @@ def create_templates():
 
 # Liste des disques Windows
 def list_windows_drives():
-    bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+    """Retourne uniquement les disques locaux (DRIVE_FIXED) avec capacité et espace libre."""
+    kernel32 = ctypes.windll.kernel32
+    get_logical_drives = kernel32.GetLogicalDrives
+    get_drive_type = kernel32.GetDriveTypeW
+
+    DRIVE_UNKNOWN = 0
+    DRIVE_NO_ROOT_DIR = 1
+    DRIVE_REMOVABLE = 2
+    DRIVE_FIXED = 3
+    DRIVE_REMOTE = 4
+    DRIVE_CDROM = 5
+    DRIVE_RAMDISK = 6
+
+    bitmask = get_logical_drives()
     drives = []
     for index, letter in enumerate(string.ascii_uppercase):
-        if bitmask & (1 << index):
-            drives.append(f"{letter}:\\")
+        if not (bitmask & (1 << index)):
+            continue
+        root_path = f"{letter}:\\"
+        dtype = int(get_drive_type(ctypes.c_wchar_p(root_path)))
+        if dtype != DRIVE_FIXED:
+            continue
+        try:
+            usage = shutil.disk_usage(root_path)
+            total_gb = round(usage.total / (1024**3), 2)
+            free_gb = round(usage.free / (1024**3), 2)
+        except Exception:
+            total_gb = None
+            free_gb = None
+        drives.append({
+            'path': root_path,
+            'type': 'fixed',
+            'total_gb': total_gb,
+            'free_gb': free_gb
+        })
     return drives
 
 @app.route('/api/disks')
@@ -543,11 +670,89 @@ def upload():
             else:
                 specific = { 'type': ext.lstrip('.'), 'note': 'type non spécifique' }
 
-            results.append({ **base_meta, 'metadata': specific })
+            # Fusionner avec mises à jour persistées
+            persisted = load_metadata_store()
+            updates_for_file = persisted.get(filename, {})
+            merged_specific = { **specific }
+            for k, v in updates_for_file.items():
+                merged_specific[k] = v
+            results.append({ **base_meta, 'metadata': merged_specific })
 
         if not results:
             return jsonify({ 'success': False, 'error': 'Aucun fichier valide' }), 400
         return jsonify({ 'success': True, 'files': results })
+    except Exception as exc:
+        return jsonify({ 'success': False, 'error': str(exc) }), 500
+
+@app.route('/update_metadata', methods=['POST'])
+def update_metadata():
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        name = data.get('name')
+        updates = data.get('updates') or {}
+        if not name:
+            return jsonify({ 'success': False, 'error': 'Nom de fichier manquant' }), 400
+        # Persister dans le store JSON côté serveur
+        store = load_metadata_store()
+        current = store.get(name, {})
+        current.update({ k: v for k, v in updates.items() })
+        store[name] = current
+        ok = save_metadata_store(store)
+        if not ok:
+            return jsonify({ 'success': False, 'error': "Échec d'enregistrement" }), 500
+        # Tenter d'écrire dans le fichier source (PDF, DOCX)
+        applied = False
+        apply_error = None
+        try:
+            src_path = os.path.join('uploads', name)
+            ext = os.path.splitext(name)[1].lower()
+            if ext == '.pdf' and PdfReader is not None and PdfWriter is not None and os.path.exists(src_path):
+                reader = PdfReader(src_path)
+                writer = PdfWriter()
+                for page in reader.pages:
+                    writer.add_page(page)
+                meta = reader.metadata or {}
+                # Construire dict de métadonnées PDF (clés /Title, /Author, /Producer)
+                pdf_meta = {}
+                title = updates.get('title', current.get('title'))
+                author = updates.get('author', current.get('author'))
+                producer = updates.get('producer', current.get('producer'))
+                if title is not None:
+                    pdf_meta['/Title'] = str(title)
+                if author is not None:
+                    pdf_meta['/Author'] = str(author)
+                if producer is not None:
+                    pdf_meta['/Producer'] = str(producer)
+                # Conserver autres paires existantes simples
+                for k, v in meta.items() if isinstance(meta, dict) else []:
+                    if k not in pdf_meta and isinstance(v, (str, int, float)):
+                        pdf_meta[k] = v
+                if pdf_meta:
+                    writer.add_metadata(pdf_meta)
+                tmp_path = src_path + '.tmp'
+                with open(tmp_path, 'wb') as out_f:
+                    writer.write(out_f)
+                os.replace(tmp_path, src_path)
+                applied = True
+            elif ext == '.docx' and docx is not None and os.path.exists(src_path):
+                d = docx.Document(src_path)
+                cp = d.core_properties
+                if 'title' in updates or 'title' in current:
+                    cp.title = str(updates.get('title', current.get('title') or ''))
+                if 'author' in updates or 'author' in current:
+                    cp.author = str(updates.get('author', current.get('author') or ''))
+                if 'category' in updates or 'category' in current:
+                    cp.category = str(updates.get('category', current.get('category') or ''))
+                if 'comments' in updates or 'comments' in current:
+                    cp.comments = str(updates.get('comments', current.get('comments') or ''))
+                if 'last_modified_by' in updates or 'last_modified_by' in current:
+                    cp.last_modified_by = str(updates.get('last_modified_by', current.get('last_modified_by') or ''))
+                # created/modified dates: on ignore ici (formats ISO compliqués)
+                d.save(src_path)
+                applied = True
+        except Exception as _exc:
+            apply_error = str(_exc)
+        return jsonify({ 'success': True, 'name': name, 'updates': store[name], 'applied_to_file': applied, 'apply_error': apply_error })
     except Exception as exc:
         return jsonify({ 'success': False, 'error': str(exc) }), 500
 
