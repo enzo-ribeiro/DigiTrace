@@ -582,6 +582,7 @@ def api_disks():
     except Exception as exc:
         return jsonify({ 'drives': [], 'error': str(exc) }), 500
 
+
 @app.route('/upload', methods=['POST'])
 def upload():
     try:

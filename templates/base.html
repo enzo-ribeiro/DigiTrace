@@ -181,6 +181,19 @@
             color: white;
             border-radius: 10px;
         }
+        /* Cartes de disques */
+        .disk-card {
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 6px 16px rgba(0,0,0,0.08);
+            background: linear-gradient(180deg, var(--surface-1) 0%, var(--surface-2) 100%);
+        }
+        .disk-card .card-header { background: linear-gradient(135deg, var(--accent-2) 0%, var(--surface-2) 100%); border-bottom: 1px solid var(--border); }
+        .disk-card .card-header-title .icon { margin-right: .5rem; }
+        .disk-metrics { display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem; flex-wrap: wrap; gap: .5rem; }
+        .progress.thin { height: 10px; border-radius: 9999px; }
+        .disk-actions { margin-top: .75rem; display: flex; gap: .5rem; }
     </style>
 </head>
  <body {% block body_attrs %}{% endblock %}>  
